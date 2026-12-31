@@ -131,6 +131,20 @@ const RE_ANYTHING_BUT_CURLY = /^[^\{\}]+/s
 const RE_PUNCTUATION = /^[\.:\(\)\+\&]/
 const RE_VERTICAL_LINE = /^\|/
 const RE_SLASH = /^\//
+const RE_NESTED_RULE = /^[^;{}]*\{/
+const RE_DECLARATION_END = /^[^;{}]*;/
+const RE_DECLARATION_START = /^(?:--|[\w\-]+\s*:(?:\s|['"]|$))/
+const RE_NESTED_SELECTOR_START = /^(?:[\.#&>+~:\[]|[a-zA-Z][\w\-]*\s*,)/
+
+/**
+ * @param {string} part
+ */
+const isNestedRuleStart = (part) => {
+  if (RE_DECLARATION_START.test(part) || RE_DECLARATION_END.test(part)) {
+    return false
+  }
+  return RE_NESTED_RULE.test(part) || RE_NESTED_SELECTOR_START.test(part)
+}
 
 export const initialLineState = {
   state: State.TopLevelContent,
@@ -356,27 +370,31 @@ export const tokenizeLine = (line, lineState) => {
           throw new Error('no')
         }
         break
-      // TODO support css nesting https://www.w3.org/TR/css-nesting-1/
+      // Nested rules (https://www.w3.org/TR/css-nesting-1/) are parsed like top-level rules and return to this block at their closing brace.
       case State.InsideSelector:
         if ((next = part.match(RE_WHITESPACE))) {
           token = TokenType.Whitespace
           state = State.InsideSelector
+        } else if ((next = part.match(RE_BLOCK_COMMENT_START))) {
+          token = TokenType.Comment
+          state = State.InsideBlockComment
+          stack.push(State.InsideSelector)
+        } else if ((next = part.match(RE_QUERY))) {
+          token = TokenType.Query
+          state = State.AfterQuery
+        } else if (isNestedRuleStart(part)) {
+          stack.push(State.InsideSelector)
+          state = State.TopLevelContent
+          continue
         } else if ((next = part.match(RE_PROPERTY_NAME))) {
           token = TokenType.CssPropertyName
           state = State.AfterPropertyName
           if (next[0].startsWith('--')) {
             token = TokenType.Variable
           }
-        } else if ((next = part.match(RE_BLOCK_COMMENT_START))) {
-          token = TokenType.Comment
-          state = State.InsideBlockComment
-          stack.push(State.InsideSelector)
         } else if ((next = part.match(RE_STAR))) {
           token = TokenType.Punctuation
           state = State.InsideSelector
-        } else if ((next = part.match(RE_QUERY))) {
-          token = TokenType.Query
-          state = State.AfterQuery
         } else if ((next = part.match(RE_SEMICOLON))) {
           token = TokenType.Punctuation
           state = State.InsideSelector
